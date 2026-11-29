@@ -6,6 +6,7 @@
  * Montos: string entero en unidades minimas (2 decimales => x100). */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const ARCHIVO_CFG = path.join(__dirname, '..', 'data', 'casinox.json');
 function leerCfgDisco() {
@@ -13,12 +14,13 @@ function leerCfgDisco() {
   catch (e) { return {}; }
 }
 
-const ENV = {
-  url: process.env.CASINOX_URL || '',
-  secret: process.env.CASINOX_PROVIDER_SECRET || '',
-  providerId: process.env.CASINOX_PROVIDER_ID || 'pragmatic-play',
-  defaultCurrency: process.env.CASINOX_CURRENCY || 'USD'
-};
+const ENV = {};
+// Solo considera variables de entorno si realmente están seteadas,
+// para no pisar la config persistida del disco con strings vacios.
+if (process.env.CASINOX_URL) ENV.url = process.env.CASINOX_URL;
+if (process.env.CASINOX_PROVIDER_SECRET) ENV.secret = process.env.CASINOX_PROVIDER_SECRET;
+if (process.env.CASINOX_PROVIDER_ID) ENV.providerId = process.env.CASINOX_PROVIDER_ID;
+if (process.env.CASINOX_CURRENCY) ENV.defaultCurrency = process.env.CASINOX_CURRENCY;
 
 const CFG = Object.assign({
   url: '',
