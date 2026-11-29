@@ -1,0 +1,1 @@
+/root/Sebas-Nico-Clones/casinox/apps/api/node_modules/.bin/tsc

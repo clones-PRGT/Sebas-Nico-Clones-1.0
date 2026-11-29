@@ -1,0 +1,2 @@
+GENERADO: /root/Sebas-Nico-Clones/pragmatic-play-clone/public/seed-casinox.sql
+inserts: 233 | bytes: 91339
