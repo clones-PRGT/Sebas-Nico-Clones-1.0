@@ -1,3 +1,0 @@
-]633;E;for h in 'api.casino-x.example/hub/v1/providers' 'casino-x.example/api/hub/v1/providers' 'casino-x.example/_svc/api/hub';472a4765-f222-49cd-8932-cd8669d20b51]633;Capi.casino-x.example/hub/v1/providers -> 200
-casino-x.example/api/hub/v1/providers -> 404
-casino-x.example/_svc/api/hub -> 404
