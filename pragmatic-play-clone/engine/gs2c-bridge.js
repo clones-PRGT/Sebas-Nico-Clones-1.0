@@ -109,29 +109,48 @@ async function proxyGameService({ upstreamUrl, formBody, casinoxToken, gameId, p
   if (!esInit && saldoPrevio != null) deltaCredits = creditsNow - saldoPrevio;
   saveSaldo(ssid, creditsNow);
 
-  // 4) Convertir delta a COP: creditsNow está en unidades de centavos del demo
-  //    (100000 credits demo = $1000.00). El ratio convierte dollars->COP. Usamos:
-  //    COP_DELTA = (deltaCredits / 100) * (1000 / creditsPorCOP)
-  //    (1000 cr demo = $1 = X COP según el integrador)
-  const copDelta = +(((deltaCredits / 100) * (1000 / creditsPorCOP))).toFixed(2);
-
-  // 5) Mover COP en el ledger CasinoX (solo si hay token válido y delta != 0)
-  let casinoxMove = null;
-  if (casinoxToken && copDelta !== 0) {
-    try {
-      const casinox = require('./casinoxBridge');
-      const tx = 'gsv-' + Date.now().toString(36);
-      const action = copDelta > 0 ? 'win' : 'bet';
-      const amountU = casinox.aUnidades(Math.abs(copDelta));
-      const body = action==='win'
-        ? { sessionToken:casinoxToken, transactionId:tx+'-w', roundId:'r-'+tx, gameId, amount:amountU, roundClosed:true }
-        : { sessionToken:casinoxToken, transactionId:tx+'-b', roundId:'r-'+tx, gameId, amount:amountU };
-      const mv = await casinox.walletCall(action, body);
-      casinoxMove = { action, status: mv.estado, balance: mv.json.balance || null };
-    } catch(e) { casinoxMove = { error: e.message }; }
+  // 4) CONVERTIR + NETEAR COP REAL por giro (TODO configurable desde /admin-config):
+  //    - copsPorCredito: cuántos COP vale 1 crédito del juego (1 crédito del
+  //      demo = 1 "dólar" visual; ej: 500 => apuesta de $2.00 = $1.000 COP).
+  //    - activo: enciende/apaga el neteo real sin reiniciar.
+  //    delta>0 = win (acredita COP), delta<0 = bet (debita |delta| COP).
+  //    doInit solo actualiza línea base (no mueve dinero).
+  const cfgNeteo = (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'neteo.json'), 'utf8')); }
+    catch (e) { return { activo: false, copsPorCredito: 500, minBetCOP: 200, redondeo: 50 }; }
+  })();
+  const copsPorCredito = cfgNeteo.copsPorCredito || 500;
+  let copDelta = 0;
+  if (!esInit && saldoPrevio != null) {
+    copDelta = +(deltaCredits * copsPorCredito).toFixed(2);
+    // redondeo a múltiplos (ej: 50) para montos limpios
+    const rnd = cfgNeteo.redondeo || 1;
+    copDelta = Math.round(copDelta / rnd) * rnd;
   }
 
-  return { raw, parsed, creditsNow, deltaCredits, copDelta, casinoxMove, ssid, cookie: jarSesion };
+  let casinoxMove = null;
+  if (cfgNeteo.activo && casinoxToken && copDelta !== 0) {
+    try {
+      const casinox = require('./casinoxBridge');
+      const tx = 'nge-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      const action = copDelta > 0 ? 'win' : 'bet';
+      const copAbs = Math.abs(copDelta);
+      const body = action === 'win'
+        ? { sessionToken: casinoxToken, transactionId: tx + '-w', roundId: 'r-' + tx, gameId, amount: casinox.aUnidades(copAbs), roundClosed: true }
+        : { sessionToken: casinoxToken, transactionId: tx + '-b', roundId: 'r-' + tx, gameId, amount: casinox.aUnidades(copAbs) };
+      const mv = await casinox.walletCall(action, body);
+      const okMv = mv.estado === 200 && mv.json && mv.json.status === 'OK';
+      casinoxMove = { action, cop: copAbs, ok: okMv, status: mv.estado, balance: mv.json ? mv.json.balance : null };
+      if (!okMv && action === 'win') {
+        // consistencia: si el win falla, devolvemos la apuesta previa
+        await casinox.walletCall('rollback', { sessionToken: casinoxToken, transactionId: tx + '-rb', referenceTransactionId: tx + '-b', roundId: 'r-' + tx });
+        casinoxMove.rollback = true;
+      }
+      console.log('[neteo]', gameId, action, 'COP', copAbs, okMv ? 'OK bal=' + casinoxMove.balance : 'FAIL ' + JSON.stringify(mv.json || {}).slice(0, 120));
+    } catch (e) { casinoxMove = { error: e.message }; }
+  }
+
+  return { raw, parsed, creditsNow, deltaCredits, copDelta, casinoxMove, neteoInfo: casinoxMove, copsPorCredito, ssid, cookie: jarSesion };
 }
 
 module.exports = { proxyGameService, conversionCfg, loadSaldo, saveSaldo, abrirSesionFn: null };
